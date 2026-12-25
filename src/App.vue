@@ -13,6 +13,8 @@ import {
   persistUsers,
 } from './services/oprecApi'
 
+const ALLOWED_ROLES = ['mahasiswa', 'panitia', 'admin']
+
 const initial = loadInitialState()
 
 const users = ref(initial.users)
@@ -34,12 +36,21 @@ watch(currentUser, (val) => persistSession(val))
 watch(applicants, (val) => persistApplicants(val), { deep: true })
 watch(divisions, (val) => persistDivisions(val), { deep: true })
 
+const currentRole = computed(() => {
+  const role = String(currentUser.value?.role || '').trim().toLowerCase()
+  return ALLOWED_ROLES.includes(role) ? role : null
+})
+
+const isAdmin = computed(() => currentRole.value === 'admin')
+const isPanitia = computed(() => currentRole.value === 'panitia')
+const isMahasiswa = computed(() => currentRole.value === 'mahasiswa')
+
 const selectedDivision = computed(() =>
   divisions.value.find((item) => item.id === selectedId.value) || null
 )
 
 const myApplication = computed(() => {
-  if (!currentUser.value || currentUser.value.role !== 'mahasiswa') return null
+  if (!currentUser.value || !isMahasiswa.value) return null
   return applicants.value.find((item) => item.userEmail === currentUser.value.email) || null
 })
 
@@ -50,8 +61,8 @@ function handleLoginSuccess(user) {
 }
 
 function handleRegisterStudent(newUser) {
-  users.value.push(newUser)
-  currentUser.value = newUser
+  users.value.push({ ...newUser, role: 'mahasiswa' })
+  currentUser.value = { ...newUser, role: 'mahasiswa' }
 }
 
 function handleLogout() {
@@ -61,11 +72,13 @@ function handleLogout() {
 }
 
 function toggleSelect(id) {
+  if (!isMahasiswa.value) return
   latestSubmitted.value = null
   selectedId.value = selectedId.value === id ? null : id
 }
 
 function handleRegistrationSubmit(payload) {
+  if (!isMahasiswa.value || !selectedDivision.value) return
   const record = {
     id: Date.now(),
     ...payload,
@@ -79,20 +92,23 @@ function handleRegistrationSubmit(payload) {
 }
 
 function updateApplicantStatus({ id, status }) {
+  if (!isPanitia.value && !isAdmin.value) return
   const target = applicants.value.find((item) => item.id === id)
   if (target) target.status = status
 }
 
 function removeApplicant(id) {
+  if (!isAdmin.value) return
   applicants.value = applicants.value.filter((item) => item.id !== id)
 }
 
 function clearApplicants() {
+  if (!isAdmin.value) return
   applicants.value = []
 }
 
 function addDivision() {
-  if (!newDivision.name.trim()) return
+  if (!isAdmin.value || !newDivision.name.trim()) return
   divisions.value.push({
     id: `div-${Date.now()}`,
     name: newDivision.name.trim(),
@@ -105,6 +121,7 @@ function addDivision() {
 }
 
 function removeDivision(id) {
+  if (!isAdmin.value) return
   divisions.value = divisions.value.filter((item) => item.id !== id)
   if (selectedId.value === id) selectedId.value = null
 }
@@ -119,7 +136,7 @@ function removeDivision(id) {
   />
 
   <div v-else class="min-h-screen bg-slate-50 text-slate-900">
-    <!-- Navbar Responsive (Mobile stack, Tablet & Desktop sejajar) -->
+    <!-- Navbar Responsive -->
     <header class="sticky top-0 z-20 border-b border-slate-200 bg-white/95 backdrop-blur">
       <div class="mx-auto flex max-w-6xl flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:px-8">
         <div class="flex items-center justify-between sm:block">
@@ -129,9 +146,7 @@ function removeDivision(id) {
           </div>
 
           <div class="sm:hidden">
-            <BaseButton variant="outline" @click="handleLogout">
-              Keluar
-            </BaseButton>
+            <BaseButton variant="outline" @click="handleLogout">Keluar</BaseButton>
           </div>
         </div>
 
@@ -140,14 +155,12 @@ function removeDivision(id) {
             <p class="truncate text-xs font-semibold text-slate-900 sm:text-sm">{{ currentUser.name }}</p>
             <p class="truncate text-[11px] text-slate-500">
               {{ currentUser.email }} ·
-              <span class="font-semibold uppercase text-blue-600">{{ currentUser.role }}</span>
+              <span class="font-semibold uppercase text-blue-600">{{ currentRole || 'unknown' }}</span>
             </p>
           </div>
 
           <div class="hidden shrink-0 sm:block">
-            <BaseButton variant="outline" @click="handleLogout">
-              Keluar
-            </BaseButton>
+            <BaseButton variant="outline" @click="handleLogout">Keluar</BaseButton>
           </div>
         </div>
       </div>
@@ -156,7 +169,7 @@ function removeDivision(id) {
     <!-- Konten Utama Responsive -->
     <main class="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8 lg:px-8 lg:py-10">
       <!-- ROLE: MAHASISWA -->
-      <template v-if="currentUser.role === 'mahasiswa'">
+      <template v-if="isMahasiswa">
         <section
           v-if="myApplication"
           class="mb-6 rounded-2xl border border-blue-200 bg-blue-50 p-4 sm:mb-8 sm:p-6"
@@ -197,7 +210,6 @@ function removeDivision(id) {
           </p>
         </div>
 
-        <!-- Grid Divisi: 1 kolom (Mobile), 2 kolom (Tablet), 3 kolom (Desktop) -->
         <section class="mt-6 grid grid-cols-1 gap-4 sm:mt-8 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
           <DivisionCard
             v-for="item in divisions"
@@ -242,7 +254,7 @@ function removeDivision(id) {
       </template>
 
       <!-- ROLE: PANITIA -->
-      <template v-else-if="currentUser.role === 'panitia'">
+      <template v-else-if="isPanitia">
         <div class="mb-6">
           <h2 class="text-xl font-bold text-slate-900 sm:text-2xl">Dashboard Panitia Seleksi</h2>
           <p class="mt-1 text-sm text-slate-600">
@@ -258,7 +270,7 @@ function removeDivision(id) {
       </template>
 
       <!-- ROLE: ADMIN -->
-      <template v-else>
+      <template v-else-if="isAdmin">
         <div class="mb-6">
           <h2 class="text-xl font-bold text-slate-900 sm:text-2xl">Dashboard Admin Oprec</h2>
           <p class="mt-1 text-sm text-slate-600">
@@ -266,7 +278,6 @@ function removeDivision(id) {
           </p>
         </div>
 
-        <!-- Kelola Divisi Responsive -->
         <section class="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:mb-8 sm:p-6 lg:p-8">
           <h3 class="text-base font-bold text-slate-900 sm:text-lg">Kelola Divisi & Kuota</h3>
 
@@ -324,6 +335,15 @@ function removeDivision(id) {
           @clear-all="clearApplicants"
         />
       </template>
+
+      <!-- FALLBACK: ROLE TIDAK DIKENALI -->
+      <section v-else class="rounded-2xl border border-rose-200 bg-rose-50 p-6 text-center">
+        <h2 class="text-lg font-bold text-rose-900">Akses Ditolak (403)</h2>
+        <p class="mt-1 text-sm text-rose-700">Role akun tidak dikenali atau tidak memiliki izin.</p>
+        <div class="mt-4">
+          <BaseButton variant="outline" @click="handleLogout">Keluar & Login Ulang</BaseButton>
+        </div>
+      </section>
     </main>
   </div>
 </template>
