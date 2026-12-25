@@ -24,6 +24,7 @@ const applicants = ref(initial.applicants)
 
 const selectedId = ref(null)
 const latestSubmitted = ref(null)
+const registrationError = ref('')
 
 const newDivision = reactive({
   name: '',
@@ -54,10 +55,20 @@ const myApplication = computed(() => {
   return applicants.value.find((item) => item.userEmail === currentUser.value.email) || null
 })
 
+function countApplicantsByDivision(divisionId) {
+  return applicants.value.filter((item) => item.divisionId === divisionId).length
+}
+
+function isDivisionFull(division) {
+  if (!division) return false
+  return countApplicantsByDivision(division.id) >= Number(division.quota || 0)
+}
+
 function handleLoginSuccess(user) {
   currentUser.value = user
   selectedId.value = null
   latestSubmitted.value = null
+  registrationError.value = ''
 }
 
 function handleRegisterStudent(newUser) {
@@ -69,22 +80,56 @@ function handleLogout() {
   currentUser.value = null
   selectedId.value = null
   latestSubmitted.value = null
+  registrationError.value = ''
 }
 
 function toggleSelect(id) {
   if (!isMahasiswa.value) return
   latestSubmitted.value = null
+  registrationError.value = ''
+
+  if (myApplication.value) {
+    registrationError.value = '409 Conflict: Akun kamu sudah terdaftar di salah satu divisi.'
+    return
+  }
+
+  const div = divisions.value.find((item) => item.id === id)
+  if (isDivisionFull(div)) {
+    registrationError.value = `409 Conflict: Kuota divisi ${div.name} sudah penuh.`
+    return
+  }
+
   selectedId.value = selectedId.value === id ? null : id
 }
 
 function handleRegistrationSubmit(payload) {
   if (!isMahasiswa.value || !selectedDivision.value) return
+  registrationError.value = ''
+
+  const email = currentUser.value.email
+  const nim = String(payload.nim || '').trim()
+
+  const isDuplicate = applicants.value.some(
+    (item) => item.userEmail === email || String(item.nim || '').trim() === nim
+  )
+  if (isDuplicate) {
+    registrationError.value = '409 Conflict: Pendaftaran ditolak karena akun/NIM sudah terdaftar.'
+    return
+  }
+
+  const div = selectedDivision.value
+  if (isDivisionFull(div)) {
+    registrationError.value = `409 Conflict: Kuota divisi ${div.name} sudah penuh (${div.quota}/${div.quota}).`
+    return
+  }
+
   const record = {
     id: Date.now(),
     ...payload,
-    userEmail: currentUser.value.email,
-    divisionId: selectedDivision.value.id,
-    divisionName: selectedDivision.value.name,
+    nim,
+    userEmail: email,
+    divisionId: div.id,
+    divisionName: div.name,
     status: 'Menunggu',
   }
   applicants.value.unshift(record)
@@ -210,12 +255,21 @@ function removeDivision(id) {
           </p>
         </div>
 
+        <p
+          v-if="registrationError"
+          class="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-700"
+        >
+          {{ registrationError }}
+        </p>
+
         <section class="mt-6 grid grid-cols-1 gap-4 sm:mt-8 sm:grid-cols-2 sm:gap-6 lg:grid-cols-3">
           <DivisionCard
             v-for="item in divisions"
             :key="item.id"
             :name="item.name"
             :quota="item.quota"
+            :applicant-count="countApplicantsByDivision(item.id)"
+            :is-full="isDivisionFull(item)"
             :description="item.description"
             :is-selected="selectedId === item.id"
             @select="toggleSelect(item.id)"
@@ -314,7 +368,9 @@ function removeDivision(id) {
             >
               <div class="min-w-0">
                 <p class="font-semibold text-slate-900">{{ div.name }}</p>
-                <p class="text-xs text-slate-500">Kuota: {{ div.quota }} orang · {{ div.description }}</p>
+                <p class="text-xs text-slate-500">
+                  Kuota: {{ countApplicantsByDivision(div.id) }}/{{ div.quota }} orang · {{ div.description }}
+                </p>
               </div>
               <button
                 type="button"
